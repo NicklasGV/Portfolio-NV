@@ -3,7 +3,10 @@ name: Deploy to Hostinger
 on:
   push:
     tags:
-      - '*'
+      - 'v*'
+
+permissions:
+  contents: read
 
 jobs:
   build-and-deploy:
@@ -11,10 +14,16 @@ jobs:
     
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+
+      # A tag on any branch would otherwise publish whatever that branch holds.
+      - name: Refuse a tag that is not on main
+        run: git merge-base --is-ancestor "$GITHUB_SHA" origin/main || { echo "This tag is not on main. Aborting."; exit 1; }
       
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '20'
           cache: 'npm'
@@ -25,13 +34,26 @@ jobs:
       - name: Build project
         run: npm run build
       
+      # Hostinger's FTP certificate is for *.hstgr.io, not for the name or address in FTP_SERVER.
+      # Giving the server a name under hstgr.io on this runner lets the certificate be checked
+      # strictly, so the password only ever goes to a machine that holds Hostinger's key.
+      - name: Name the server so its certificate can be checked
+        env:
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+        run: |
+          ip=$(getent ahostsv4 "$FTP_SERVER" | awk 'NR==1 {print $1}')
+          test -n "$ip" || { echo "FTP_SERVER did not resolve."; exit 1; }
+          echo "$ip deploy-target.hstgr.io" | sudo tee -a /etc/hosts > /dev/null
+
       - name: Deploy to Hostinger via FTP/SFTP
-        uses: SamKirkland/FTP-Deploy-Action@v4.3.4
+        uses: SamKirkland/FTP-Deploy-Action@8a24039354ee91000cb948cb4a1dbdf1a1b94a3c # v4.3.4
         with:
-          server: ${{ secrets.FTP_SERVER }}
+          server: deploy-target.hstgr.io
           username: ${{ secrets.FTP_USERNAME }}
           password: ${{ secrets.FTP_PASSWORD }}
           port: 21
+          protocol: ftps
+          security: strict
           local-dir: ./dist/
           server-dir: /public_html/
           dangerous-clean-slate: false
