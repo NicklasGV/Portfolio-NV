@@ -55,7 +55,8 @@ jobs:
           protocol: ftps
           security: strict
           local-dir: ./dist/
-          server-dir: /public_html/
+          # The FTP account starts in public_html, so its root is the web root.
+          server-dir: ./
           dangerous-clean-slate: false
           exclude: |
             **/.git*
